@@ -12,6 +12,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest import mock as umock
 from urllib.error import HTTPError
 from urllib.parse import quote_plus
 from urllib.request import Request, urlopen
@@ -416,6 +417,85 @@ class TestDispatcherAndLoopback(unittest.TestCase):
                 st_rep, body_rep = _http_call("POST", signed_ev.url, signed_ev.body_bytes, signed_ev.headers)
                 self.assertEqual(st_rep, 403)
                 self.assertEqual(json.loads(body_rep)["msg"], "replay_detected")
+
+    def test_drain_waits_for_open_circuit_recovery_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1) Exact high-res-timer scenario: base_backoff (0.02s) < recovery_timeout (0.05s).
+            clock = [1000.0]
+            sleeps: list[float] = []
+            responses = [
+                (503, "busy"),
+                (503, "busy"),
+                (200, json.dumps({"errcode": 0, "errmsg": "ok"})),
+                (200, json.dumps({"errcode": 0, "errmsg": "ok"})),
+                (200, json.dumps({"errcode": 0, "errmsg": "ok"})),
+            ]
+
+            def fake_time() -> float:
+                return clock[0]
+
+            def fake_sleep(dt: float) -> None:
+                sleeps.append(round(dt, 6))
+                clock[0] += dt
+
+            def fake_transport(_signed, _timeout):
+                return responses.pop(0)
+
+            with umock.patch("botkit.dispatcher.time.time", side_effect=fake_time):
+                with OutboxDispatcher(
+                    Path(tmp) / "race.db",
+                    secrets={"dingtalk": "test-dt-secret"},
+                    max_attempts=3,
+                    base_backoff_seconds=0.02,
+                    max_backoff_seconds=0.1,
+                    failure_threshold=2,
+                    recovery_timeout=0.05,
+                    transport=fake_transport,
+                ) as dispatcher:
+                    for idx in range(3):
+                        dispatcher.enqueue(
+                            "dingtalk",
+                            "http://127.0.0.1:9999/webhook/dingtalk",
+                            {"msgtype": "text", "text": {"content": f"m{idx}"}},
+                            idempotency_key=f"dt-{idx}",
+                        )
+                    summary = dispatcher.drain(max_rounds=10, sleep_fn=fake_sleep, max_sleep_seconds=0.1)
+                    self.assertEqual(summary.sent, 3)
+                    self.assertEqual(summary.skipped_circuit_open, 1)
+                    self.assertEqual(sleeps, [0.05])
+                    self.assertEqual(dispatcher.stats()["by_status"]["pending"], 0)
+                    self.assertEqual(dispatcher.stats()["by_status"]["dlq"], 0)
+
+            # 2) Long open-circuit timeout beyond max_sleep_seconds breaks without spinning.
+            clock2 = [2000.0]
+            sleeps2: list[float] = []
+            with umock.patch("botkit.dispatcher.time.time", side_effect=lambda: clock2[0]):
+                with OutboxDispatcher(
+                    Path(tmp) / "long_cb.db",
+                    secrets={"dingtalk": "test-dt-secret"},
+                    max_attempts=3,
+                    base_backoff_seconds=0.02,
+                    failure_threshold=1,
+                    recovery_timeout=10.0,
+                    transport=lambda _s, _t: (503, "down"),
+                ) as dispatcher:
+                    dispatcher.enqueue(
+                        "dingtalk",
+                        "http://127.0.0.1:9999/webhook/dingtalk",
+                        {"msgtype": "text", "text": {"content": "only"}},
+                        idempotency_key="dt-long-1",
+                    )
+                    # Force circuit already open so round 1 processes 0 and skips 1.
+                    dispatcher.circuit_breaker.record_failure("dingtalk", now=clock2[0])
+                    summary2 = dispatcher.drain(
+                        max_rounds=5,
+                        sleep_fn=lambda dt: sleeps2.append(dt),
+                        max_sleep_seconds=0.1,
+                    )
+                    self.assertEqual(summary2.processed, 0)
+                    self.assertEqual(summary2.skipped_circuit_open, 1)
+                    self.assertEqual(sleeps2, [])
+                    self.assertEqual(summary2.rounds, 1)
 
 
 class TestPreviewCliAndXss(unittest.TestCase):

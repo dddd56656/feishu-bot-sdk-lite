@@ -116,7 +116,7 @@ with FlakyMultiPlatformMock(secrets=secrets) as mock:
 
 ## 实测结果（Windows / Python 3.11.5）
 
-- **测试套件**：`PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p "test_*.py" -v` -> **14/14 OK** (`2.794s`，兼容 `pytest`)。
+- **测试套件**：`PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -p "test_*.py" -v` -> **15/15 OK** (`2.882s`，兼容 `pytest`)。
 - **`python -m botkit demo --redact-pii` 实测汇总**（`rc=0`）：
   - `journal_mode`: `wal`
   - PII 出站脱敏拦截：`cn_phone: 6`、`email: 6`、`cn_id: 3`、`secret_kv: 3`（合计 **18** 处敏感字段）
@@ -143,7 +143,7 @@ feishu-bot-sdk-lite/
 │   ├── preview.py             # 零 CDN 单文件 HTML 预览与签名调试台
 │   └── signers.py             # 三平台四规范签名/验签、Skew 校验与 ReplayWindowCache
 └── tests/
-    └── test_botkit.py         # 14 项 unittest / pytest 兼容测试
+    └── test_botkit.py         # 15 项 unittest / pytest 兼容测试
 ```
 
 ## 许可证

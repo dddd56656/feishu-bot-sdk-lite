@@ -639,9 +639,12 @@ class OutboxDispatcher:
         sleep_fn: Callable[[float], None] = time.sleep,
         max_sleep_seconds: float = 2.0,
     ) -> DispatchSummary:
-        """Repeatedly dispatch due messages, waiting briefly for scheduled retries."""
+        """Repeatedly dispatch due messages, waiting briefly for scheduled retries
+        and open-circuit recovery timeouts that fit within `max_sleep_seconds`.
+        """
         totals = [0, 0, 0, 0, 0]
         rounds_run = 0
+        consecutive_zero_wait_skips = 0
         for _ in range(max_rounds):
             rounds_run += 1
             step = self.dispatch_due()
@@ -655,7 +658,14 @@ class OutboxDispatcher:
             if next_due is None:
                 break
             if step.processed == 0 and step.skipped_circuit_open > 0:
-                break
+                if next_due > max_sleep_seconds:
+                    break
+                if next_due == 0.0:
+                    consecutive_zero_wait_skips += 1
+                    if consecutive_zero_wait_skips >= 2:
+                        break
+                    continue
+            consecutive_zero_wait_skips = 0
             if next_due > 0:
                 sleep_fn(min(next_due, max_sleep_seconds))
 
@@ -668,14 +678,30 @@ class OutboxDispatcher:
             rounds=rounds_run,
         )
 
-    def _next_due_delay(self) -> float | None:
+    def _next_due_delay(self, *, now: float | None = None) -> float | None:
+        current = time.time() if now is None else float(now)
         with self._lock:
-            row = self._conn.execute(
-                "SELECT MIN(next_attempt_at) AS next_ts FROM outbox_messages WHERE status = 'pending'"
-            ).fetchone()
-            if row is None or row["next_ts"] is None:
-                return None
-            return max(0.0, float(row["next_ts"]) - time.time())
+            rows = self._conn.execute(
+                """
+                SELECT platform, MIN(next_attempt_at) AS next_ts
+                FROM outbox_messages
+                WHERE status = 'pending'
+                GROUP BY platform
+                """
+            ).fetchall()
+        if not rows:
+            return None
+        snapshots = self.circuit_breaker.snapshot()
+        best_ts: float | None = None
+        for row in rows:
+            plat = str(row["platform"])
+            next_ts = float(row["next_ts"])
+            snap = snapshots.get(plat)
+            if snap is not None and snap.state == "open" and snap.opened_at is not None:
+                next_ts = max(next_ts, snap.opened_at + self.circuit_breaker.recovery_timeout)
+            if best_ts is None or next_ts < best_ts:
+                best_ts = next_ts
+        return max(0.0, best_ts - current) if best_ts is not None else None
 
     def list_messages(
         self,
