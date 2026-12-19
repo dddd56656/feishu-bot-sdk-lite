@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "feishu-bot-sdk-lite"
+version = "0.1.0"
+description = "Zero-dependency signed multi-platform bot gateway SDK for Feishu, DingTalk, and WeCom (pure Python 3.10+ stdlib)."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "苏炜炜" }]
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["feishu", "lark", "dingtalk", "wecom", "webhook", "hmac", "bot", "outbox", "sqlite"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications :: Chat",
+    "Topic :: Security",
+]
+
+[project.scripts]
+botkit = "botkit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["botkit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

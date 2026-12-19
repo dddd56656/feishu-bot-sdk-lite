@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging
+build/
+dist/
+*.egg-info/
+
+# Tests & caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite WAL runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+
+# Demo outputs & temp files
+demo_out/
+.tmp/
+
+# Environments / OS
+.venv/
+venv/
+.DS_Store
+Thumbs.db

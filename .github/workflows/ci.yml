@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Bytecode syntax check
+        run: python -m compileall -q botkit tests
+
+      - name: Run unit tests (stdlib unittest)
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Run end-to-end loopback demo & verify zero-CDN HTML
+        run: |
+          python -m botkit demo --out /tmp/botkit-demo --redact-pii
+          python -c "from pathlib import Path; from botkit.preview import assert_zero_cdn; assert_zero_cdn(Path('/tmp/botkit-demo/preview.html').read_text(encoding='utf-8')); print('zero-CDN OK')"
